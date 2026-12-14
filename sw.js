@@ -19,9 +19,9 @@ async function serve(url){
  if(!data.has(path))return new Response('Missing file',{status:404})
  let body=await data.get(path)()
  if(path==='index.html')body=(await body.text()).replaceAll('"/boot.js"','"./boot.js"').replace('/manifest.webmanifest',self.registration.scope+'manifest.webmanifest')
- if(path==='boot.js')body=(await body.text()).replaceAll('http://127.0.0.1:8765/',base).replace('c = A.includes(s) ? s : p()', 'c = "zh-Hans"')
+ if(path==='boot.js')body=(await body.text()).replace('<button data-speed="4">×3</button>','<button data-speed="4">×3</button><button data-speed="5">×5</button>').replaceAll('http://127.0.0.1:8765/',base).replace('c = A.includes(s) ? s : p()', 'c = "zh-Hans"')
  if(path==='bundle/app.4a1547283b.js'){
- const code=(await body.text()).trimEnd()
+ const code=(await body.text()).trimEnd().replace('SPEEDS:[1,4],SPEED_PACE:{4:2.5}', 'SPEEDS:[1,4,5],SPEED_PACE:{4:2.5,5:5}')
  body=code.endsWith('})();')?code.slice(0,-5)+';('+pocketPanel.toString()+')(a);})();':code
  }
  const type={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',png:'image/png',webp:'image/webp',jpg:'image/jpeg',svg:'image/svg+xml',json:'application/json',woff2:'font/woff2',mp3:'audio/mpeg'}[path.split('.').pop()]
