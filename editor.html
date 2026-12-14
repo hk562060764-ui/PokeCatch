@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>单机修改器</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f2e7;color:#183e38;font:16px/1.55 system-ui}main{margin:auto;max-width:510px;padding:calc(18px + env(safe-area-inset-top)) 17px 55px}a{color:#126458;text-decoration:none}h1{margin:15px 0 4px;font-size:27px}p,small{font-size:14px;color:#526960;margin:6px 0 14px}section{background:#fffdf6;border:1px solid #dfdfd1;padding:16px;border-radius:20px;margin:14px 0}input,select,button{font:inherit;padding:12px;border-radius:12px;width:100%;border:1px solid #b6c9be;background:white;color:inherit;margin:5px 0}button{font-weight:bold;cursor:pointer;background:#126458;color:white;border:0}button:disabled{opacity:.48}#star{background:#ffd475;color:#402d0c}#undo{color:#126458;background:#e2ede5}label{display:block;font-size:14px;margin-top:7px}input,select{font-size:16px}#status{font-weight:bold;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #dedfd3;margin:16px 0}b{display:block;margin:10px 0}
+</style><main><a href="./index.html?v=12">‹ 返回启动页</a><h1>单机修改器</h1>
+<p>仅用于本机离线存档。请先关闭其他游戏页面，避免自动保存覆盖修改。不要用于云端账号。</p>
+<div id="status" role="status">读取本机存档中…</div>
+<section id="panel" hidden>
+<label>查找宝可梦<input id="query" type="search" placeholder="输入中文名或编号，如 025"></label>
+<select id="species" aria-label="选择宝可梦"></select>
+<b id="info"></b>
+<button id="dex">登记图鉴</button><small>仅记录已捕获，不增加持有数量。</small><hr>
+<label>闪光等级（1–100）<input type="number" inputmode="numeric" id="level" min="1" max="100" value="5"></label>
+<button id="star">✦ 添加闪光到盒子</button><small>同步登记闪光图鉴，保留原有队伍和普通宝可梦。</small>
+</section><button id="undo" hidden>恢复上次修改前的存档</button>
+<p>每次修改保留一份最新备份。恢复会回退之后的游戏进度。</p>
+<a href="./play/">进入游戏 →</a></main>
+<script src="./reader.js"></script><script>
+const KEY='gachamon-save-v1',BACK='pc-local-undo-v1',el=id=>document.getElementById(id)
+function parse(raw){
+ if(!raw)throw Error('没有找到存档。请在平时玩游戏的桌面图标内打开，先完成初始选择并保存。')
+ const s=JSON.parse(raw)
+ if(!s.trainer||!Array.isArray(s.mons)||!s.mons.length||!Array.isArray(s.team)||!s.dex||!s.seen||s.v!==2)throw Error('初始存档未完成或格式不匹配，未修改。')
+ return s
+}
+function add(s,id,shiny,level){
+ if(!Number.isInteger(id)||id<1||id>721||!Number.isInteger(level)||level<1||level>100)throw Error('请检查编号和等级')
+ if(!shiny&&s.dex[id])throw Error('已登记')
+ if(shiny&&s.mons.some(m=>m.id===id&&m.shiny))throw Error('已持有该闪光')
+ const reg=['kanto','johto','hoenn','sinnoh','unova','kalos'][[151,251,386,493,649,721].findIndex(n=>id<=n)]
+ const time=Date.now(),d=s.dex[id]??={caught:0,firstAt:time}
+ s.seen[id]=true;d.caught=(d.caught||0)+1;(d.regs??={})[reg]=1
+ s.dexLast=[id,...(s.dexLast||[]).filter(x=>x!==id)].slice(0,8)
+ if(!shiny){d.n=1;return}
+ d.shiny=1;d.n??=0;(s.seenShiny??={})[id]=true
+ s.dexLastS=[id,...(s.dexLastS||[]).filter(x=>x!==id)].slice(0,8)
+ const uid=time.toString(36)+crypto.randomUUID().slice(0,6)
+ s.mons.push({uid,id,level,xp:0,caughtAt:time,shiny:true,reg})
+ if(Array.isArray(s.pcOrder))s.pcOrder.push(uid)
+}
+async function names(files){
+ const path=[...files.keys()].find(x=>x.startsWith('bundle/lang-zh-Hans.'))
+ if(!path)throw Error('未找到中文图鉴，请检查游戏包。')
+ const text=await (await files.get(path)()).text(),list=new Map()
+ for(const m of text.matchAll(/(?:\{|,)(\d+):\["([^"]+)"/g)){
+ const id=Number(m[1]);if(id>0&&id<=721&&!list.has(id))list.set(id,m[2])
+ }
+ if(list.size!==721)throw Error('版本不匹配，未找到完整的中文图鉴。')
+ return list
+}
+let raw,s,list
+function current(){
+ if(Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k)&&localStorage.getItem(k)))throw Error('检测到在线账号，已停用修改。')
+ if(localStorage.getItem(KEY)!==raw)throw Error('存档发生变化，请关闭其他游戏窗口后重新打开修改器。')
+}
+function show(){
+ const id=Number(el('species').value),owned=s.mons.filter(m=>m.id===id)
+ el('info').textContent=id?list.get(id)+' · '+(s.dex[id]?'已登记':'未登记')+' · 持有 '+owned.length+' 只':'没有匹配项'
+ el('dex').disabled=!id||!!s.dex[id];el('star').disabled=!id||owned.some(m=>m.shiny)
+ el('undo').hidden=!localStorage.getItem(BACK)
+}
+function search(){
+ const q=el('query').value.trim().replace(/^#/,'')
+ el('species').replaceChildren()
+ for(const [id,name] of list)if(!q||name.includes(q)||Number(q)===id)el('species').add(new Option('#'+String(id).padStart(3,'0')+'　'+name,id+''))
+ show()
+}
+function apply(mode){
+ try{
+ current()
+ const id=Number(el('species').value),star=mode==='star',lv=star?Number(el('level').value):1,undo=mode==='undo'
+ let next,desc
+ if(undo){next=localStorage.getItem(BACK);parse(next);desc='恢复上次修改前的完整存档，之后的进度将回退'}
+ else{const copy=parse(raw);add(copy,id,star,lv);next=JSON.stringify(copy);desc=star?'添加 Lv.'+lv+' 闪光'+list.get(id):'登记 '+list.get(id)+' 的图鉴'}
+ if(!confirm(desc+'？'))return
+ current()
+ if(!undo)localStorage.setItem(BACK,raw)
+ localStorage.setItem(KEY,next)
+ raw=next;s=parse(next);if(undo)localStorage.removeItem(BACK)
+ show();el('status').textContent='已完成 · '+desc;window.scrollTo(0,0)
+ }catch(e){alert(e.message)}
+}
+async function start(){
+ raw=localStorage.getItem(KEY);current();s=parse(raw)
+ const resp=await (await caches.open('pc-local-v1')).match('./local.zip')
+ if(!resp)throw Error('请先返回启动页导入 V011 游戏包。')
+ list=await names(archive(await resp.arrayBuffer()))
+ el('status').textContent='已登记 '+Object.keys(s.dex).length+' 种 · 持有闪光 '+s.mons.filter(m=>m.shiny).length+' 只'
+ el('query').oninput=search;el('species').onchange=show
+ for(const mode of ['dex','star','undo'])el(mode).onclick=()=>apply(mode)
+ el('panel').hidden=false;search()
+}
+start().catch(e=>el('status').textContent=e.message)
+</script></html>
