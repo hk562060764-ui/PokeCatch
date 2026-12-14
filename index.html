@@ -1,16 +1,19 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>PokeCatch 随身版</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><title>PokeCatch 随身版</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#f5f2e7;color:#183e38;font:16px/1.65 system-ui;display:grid;min-height:100svh;place-items:center}main{width:min(90%,410px);padding:32px 12px}svg{width:100%;border-radius:24px}h1{font-size:34px;letter-spacing:-1px;margin:20px 0 0}button{border:none;border-radius:16px;padding:17px;width:100%;color:white;font:bold 17px system-ui;background:#126458;margin:6px 0}button:disabled{opacity:.55}small{color:#50655d}p{margin:12px 0 24px}#play:not([hidden])+button{background:transparent;color:#126458}</style>
 <main><svg viewBox="0 0 360 156" aria-hidden="true"><rect width="360" height="156" fill="#b8ded7"/><circle fill="#ffe19c" cx="259" cy="54" r="34"/><path fill="#669e8d" d="M0 105L92 27 156 92 195 60 310 140H0"/><path fill="#fffbea" d="M60 54L92 27 123 59 97 51 82 60 80 50"/><path fill="#296b59" d="M0 111Q90 86 172 120Q278 73 360 87V156H0"/><path fill="#96bf72" d="M0 114Q78 95 236 156H0"/><path fill="#ffcf81" d="M115 156Q220 134 172 120Q252 131 187 156"/><path fill="#13483c" d="M274 156l27-39h-14l23-34h-10l17-27 23 34h-10l20 32h-14l24 34"/></svg>
 <h1>PokeCatch 随身版</h1><p id="msg" role="status">正在检查本机文件…</p>
-<button id="play" hidden>进入游戏 →</button><button id="choose" disabled>选择游戏压缩包</button><input id="file" hidden type="file" accept=".zip,application/zip"><small>仅导入可信的游戏本体。文件保存在此浏览器，清除网站数据可能丢失进度。</small></main>
+<button id="play" hidden>进入游戏 →</button><button id="choose" disabled>选择游戏压缩包</button><input id="file" hidden type="file" accept=".zip,application/zip"><small>随身版 1.1 · 仅导入可信的游戏本体。文件保存在此浏览器，清除网站数据可能丢失进度。</small></main>
 <script src="./reader.js"></script><script>
 const $=id=>document.getElementById(id),say=t=>$('msg').textContent=t
 async function init(){
  new DecompressionStream('deflate-raw')
- await navigator.serviceWorker.register('./sw.js')
+ await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
  const reg=await navigator.serviceWorker.ready
+ await reg.update().catch(()=>{})
+ const next=reg.installing||reg.waiting
+ if(next) await new Promise(resolve=>{next.addEventListener('statechange',()=>{if(['activated','redundant'].includes(next.state))resolve()});setTimeout(resolve,5000)})
  const cache=await caches.open('pc-local-v1')
- function ready(){$('play').hidden=false;$('choose').textContent='重新选择压缩包';say('本机游戏文件已就绪。')}
+ function ready(){$('play').hidden=false;$('choose').textContent='重新选择压缩包';say('本机游戏文件已就绪。可从本页添加到主屏幕。')}
  $('play').onclick=()=>location.href='./play/'
  if(await cache.match('./local.zip'))ready()
  else say('首次使用，请从「文件」里选择 PokeCatch_V011.zip，保持压缩状态即可。')
