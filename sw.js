@@ -11,6 +11,13 @@ async function serve(url){
  if(!r)return Response.redirect(self.registration.scope)
  data=archive(await r.arrayBuffer())
  }
+ if(!data.has(path)){
+ const m=path.match(/^assets\/pokemon\/(?:art|anim)\/(shiny\/)?(?:still\/)?(\d+)\.(?:png|gif|webp)$/)
+ if(m){
+ const alt='assets/pokemon/'+(m[1]||'')+m[2]+'.png'
+ if(data.has(alt))path=alt
+ }
+ }
  if(!data.has(path)&&/^assets\/trainers\/[\w-]+\.png$/.test(path)){
  const still=path.replace('trainers/','trainers/still/')
  if(data.has(still))path=still
@@ -19,13 +26,15 @@ async function serve(url){
  if(!data.has(path))return new Response('Missing file',{status:404})
  let body=await data.get(path)()
  if(path==='index.html')body=(await body.text()).replaceAll('"/boot.js"','"./boot.js"').replace('/manifest.webmanifest',self.registration.scope+'manifest.webmanifest')
- if(path==='boot.js')body=(await body.text()).replace('<button data-speed="4">×3</button>','<button data-speed="4">×3</button><button data-speed="5">×5</button>').replaceAll('http://127.0.0.1:8765/',base).replace('c = A.includes(s) ? s : p()', 'c = "zh-Hans"')
+ if(path==='boot.js')body=(await body.text()).replaceAll('http://127.0.0.1:8765/',base).replace('c = A.includes(s) ? s : p()', 'c = "zh-Hans"')
  if(path==='bundle/app.4a1547283b.js'){
- const code=(await body.text()).trimEnd().replace('SPEEDS:[1,4],SPEED_PACE:{4:2.5}', 'SPEEDS:[1,4,5],SPEED_PACE:{4:2.5,5:5}')
+ const code=(await body.text()).trimEnd() 
  .replace('OFFLINE_MAX_MS:8*3600*1e3','OFFLINE_MAX_MS:24*3600*1e3')
- .replace('OFFLINE_STEP_MS:1500','OFFLINE_STEP_MS:130')
- .replace('js=t.ACTION_MS/pr(qe);function*F','js=t.ACTION_MS/5;function*F')
- .replaceAll('Ne.steps>2e5)break;yield','Ne.steps>665000)break;yield')
+ .replace('+i.speed==2&&(i.speed=4)','+i.speed===5&&(i.speed=1),+i.speed==2&&(i.speed=4)')
+ .replace('try{await Fo(Gs)}catch(un)', 'try{await localEffect(Gs,()=>Fo(Gs))}catch(un)')
+ .replace('const ns=3e4;async function Ms()',localEffect.toString()+';const ns=3e4;async function Ms()')
+ .replace('async function os(Ps){if(ss||a.TabLock?.lost)return;', 'document.addEventListener("pc-resume-local",()=>{if(!a.Cloud?.user&&!document.hidden&&!a.CatchUp?.held&&!a.TabLock?.lost)os(B.S.lastTick)});async function os(Ps){if(ss||a.TabLock?.lost)return;')
+ .replace('>ns){await it(500),s=xe.time();continue}', '>ns){await it(500);if(!document.hidden&&!a.Cloud?.user&&!a.CatchUp?.held&&!a.TabLock?.lost&&xe.time()-(xe.S.lastTick??xe.time())>ns&&xe.teamMons().length){document.dispatchEvent(new Event("pc-resume-local"));await it(5000)}s=xe.time();continue}')
  body=code.endsWith('})();')?code.slice(0,-5)+';('+pocketPanel.toString()+')(a);})();':code
  }
  const type={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',png:'image/png',webp:'image/webp',jpg:'image/jpeg',svg:'image/svg+xml',json:'application/json',woff2:'font/woff2',mp3:'audio/mpeg'}[path.split('.').pop()]
@@ -55,6 +64,19 @@ function scenery(path){
  return new Response(s+'</svg>',{headers:{'Content-Type':'image/svg+xml','Cache-Control':'no-store'}})
 }
 
+async function localEffect(event,run){
+ if(!['attack','send','allyKo','enemyKo','fled','status','reveal','battleStart','capture','rage'].includes(event.type))return run()
+ let timer
+ try{
+ await Promise.race([run(),new Promise((_,fail)=>{
+ let ticks=0
+ timer=setInterval(()=>{
+ if(document.hidden||document.querySelector('.modal,dialog[open]'))return
+ if(++ticks>=20)fail(Error('Battle animation timeout: '+event.type))
+ },1000)
+ })])
+ }finally{clearInterval(timer)}
+}
 function pocketPanel(app){
  const G=app.Game, key='gachamon-save-v1',backup='pc-local-undo-v1'
  const candy={'rare-candy':'神奇糖果','exp-candy-s':'经验糖果 S','exp-candy-m':'经验糖果 M','exp-candy-xl':'经验糖果 XL','exp-candy-big':'经验糖果特大'}
@@ -80,6 +102,8 @@ function pocketPanel(app){
  <label>每种添加数量<input id="count" type="number" inputmode="numeric" value="10" min="1" max="9999"></label>
  <button id="give">添加糖果</button></section>
  <div role="status" id="msg"></div><small>仅限单机 · 每次修改前保留一份最新存档</small>
+ <div style="display:flex;gap:6px;margin-top:8px"><button style="flex:1" id="unova">解锁至合众</button><button style="flex:1" id="resume">恢复战斗</button></div>
+ <button hidden id="restoreMap" style="width:100%;margin-top:8px">恢复解锁前存档</button>
  <button hidden id="undo">恢复上次修改前的存档</button></dialog>`
  const $=id=>root.getElementById(id),dlg=root.querySelector('dialog'),msg=t=>$('msg').textContent=t
  const insert=()=>{const ref=document.getElementById('save-btn');if(ref&&!host.isConnected)ref.before(host)}
@@ -100,6 +124,7 @@ function pocketPanel(app){
  $('info').textContent=i?(s.dex[i]?'图鉴已登记':'图鉴未登记')+' · 已持有 '+own.length+' 只':'没有匹配项'
  $('dex').disabled=!i||!!s.dex[i];$('star').disabled=!i||own.some(m=>m.shiny)
  for(const k of ids)$(k).textContent='× '+G.itemCount(k)
+ $('restoreMap').hidden=!localStorage.getItem('pc-map-backup-16')
  $('undo').hidden=!localStorage.getItem(backup)
  }
  function search(){
@@ -115,6 +140,40 @@ function pocketPanel(app){
  function run(mode){
  check()
  const s=G.S,i=+$('id').value,n=+$('count').value,lv=+$('level').value,k=$('kind').value,keys=k==='all'?ids:[k]
+ if(['unova','resume','restoreMap'].includes(mode)){
+ const mapKey='pc-map-backup-16'
+ if(app.CatchUp?.held)throw Error('正在结算，请稍后再试')
+ if(mode==='restoreMap'){
+ const raw=localStorage.getItem(mapKey),old=JSON.parse(raw)
+ if(old?.v!==2||!old.adv||!old.trainer)throw Error('没有可恢复的存档')
+ if(!confirm('恢复解锁前存档？后续进度会回退。'))return
+ check();G.save();localStorage.setItem(backup,localStorage.getItem(key));localStorage.setItem(key,raw);G.stopSaving();location.reload();return
+ }
+ const map=mode==='unova'
+ if(!confirm(map?'解锁关都、城都、丰缘、神奥和合众主线章节、徽章及联盟。保留队伍与图鉴，备份后重载。':'保存并重新加载当前战斗？不会重置章节。'))return
+ check();G.save()
+ const raw=localStorage.getItem(key)
+ if(!raw||raw!==JSON.stringify(s))throw Error('存档正忙，请稍后再试')
+ const copy=JSON.parse(raw),adv=copy.adv
+ if(!adv)throw Error('尚无冒险记录')
+ if(map){
+ const story=app.STORY,regions=['kanto','johto','hoenn','sinnoh','unova']
+ const chapters=regions.flatMap(r=>story.chaptersOf(r))
+ if(!regions.every(r=>story.chaptersOf(r).length))throw Error('当前版本章节不完整')
+ copy.travel={...copy.travel,to:[...new Set([...(copy.travel?.to||[]),...regions.slice(1)])],at:copy.travel?.at||Date.now()}
+ adv.unlocked=Math.max(adv.unlocked||0,...chapters)
+ const badges=new Set(adv.badges||[])
+ for(const ch of chapters)for(const step of story.CHAPTERS[ch].steps||[]){
+ if(step.kind==='gym'&&step.badge)badges.add(step.badge)
+ }
+ adv.badges=[...badges]
+ if(!localStorage.getItem(mapKey))localStorage.setItem(mapKey,raw)
+ }
+ adv.paused=false
+ if(adv.speed===5||!map)adv.speed=1
+ localStorage.setItem(backup,raw)
+ localStorage.setItem(key,JSON.stringify(copy));G.stopSaving();location.reload();return
+ }
  if(mode==='undo'){
  const raw=localStorage.getItem(backup),old=JSON.parse(raw)
  if(!old||old.v!==2||!old.trainer||!Array.isArray(old.mons))throw Error('备份不可用')
@@ -148,5 +207,6 @@ function pocketPanel(app){
  if(localStorage.getItem(key)!==JSON.stringify(s))throw Error('修改尚未写入，请勿重复添加，检查剩余空间')
  msg('已完成 · '+label);app.App?.refresh?.()
  }
- for(const action of ['give','star','dex','undo'])$(action).onclick=()=>{try{run(action)}catch(e){msg(e.message)}}
+ for(const action of ['give','star','dex','undo','resume','unova','restoreMap'])$(action).onclick=()=>{try{run(action)}catch(e){msg(e.message)}}
 }
+
