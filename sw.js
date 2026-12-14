@@ -5,11 +5,15 @@ self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()))
 let data
 self.addEventListener('message',()=>{data=null})
 async function serve(url){
- const path=decodeURIComponent(url.slice(base.length).split('?')[0])||'index.html'
+ let path=decodeURIComponent(url.slice(base.length).split('?')[0])||'index.html'
  if(!data){
  const r=await (await caches.open('pc-local-v1')).match('./local.zip')
  if(!r)return Response.redirect(self.registration.scope)
  data=archive(await r.arrayBuffer())
+ }
+ if(!data.has(path)&&/^assets\/trainers\/[\w-]+\.png$/.test(path)){
+ const still=path.replace('trainers/','trainers/still/')
+ if(data.has(still))path=still
  }
  if(!data.has(path)&&path.startsWith('assets/bg/'))return scenery(path)
  if(!data.has(path))return new Response('Missing file',{status:404})
