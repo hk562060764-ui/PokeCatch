@@ -6,6 +6,7 @@ let data
 self.addEventListener('message',()=>{data=null})
 async function serve(url){
  let path=decodeURIComponent(url.slice(base.length).split('?')[0])||'index.html'
+ if(url.includes('?clock='))return new Response(null,{headers:{Date:new Date().toUTCString(),'Cache-Control':'no-store'}})
  if(!data){
  const r=await (await caches.open('pc-local-v1')).match('./local.zip')
  if(!r)return Response.redirect(self.registration.scope)
@@ -29,6 +30,7 @@ async function serve(url){
  if(path==='boot.js')body=(await body.text()).replaceAll('http://127.0.0.1:8765/',base).replace('c = A.includes(s) ? s : p()', 'c = "zh-Hans"')
  if(path==='bundle/app.4a1547283b.js'){
  const code=(await body.text()).trimEnd() 
+ .replace('os(h)?en(nn(h.id)).bonus:', 'os(h)?Math.max(t.SHINY_STAT_BONUS,en(nn(h.id)).bonus):')
  .replace('OFFLINE_MAX_MS:8*3600*1e3','OFFLINE_MAX_MS:24*3600*1e3')
  .replace('+i.speed==2&&(i.speed=4)','+i.speed===5&&(i.speed=1),+i.speed==2&&(i.speed=4)')
  .replace('try{await Fo(Gs)}catch(un)', 'try{await localEffect(Gs,()=>Fo(Gs))}catch(un)')
@@ -94,13 +96,13 @@ function pocketPanel(app){
  .line{border-bottom:1px solid #353b54;padding:7px 0}.line img{height:25px;width:25px;object-fit:contain;image-rendering:pixelated}.line span{flex:1}.line b{color:#ffdf80}label{display:block;margin-top:9px}
  </style><button id="open" aria-label="单机修改器">修改</button>
  <dialog><header><strong>单机修改器</strong><button id="close">关闭</button></header>
- <nav><button id="mon" class="on">图鉴 · 闪光</button><button id="bag">糖果</button></nav>
+ <nav><button id="mon" class="on">图鉴 · 闪光</button><button id="bag">道具 · 糖果</button></nav>
  <section id="dexbox"><input type="search" placeholder="中文名或编号，例如 025" id="q">
  <select aria-label="宝可梦" id="id"></select><small id="info"></small><button id="dex">仅登记图鉴</button>
  <label>闪光等级 · 1–100<input type="number" inputmode="numeric" value="5" id="level"></label><button id="star">✦ 添加闪光到盒子</button></section>
- <section hidden id="sweets"><div id="stock"></div><label>糖果种类<select id="kind"></select></label>
- <label>每种添加数量<input id="count" type="number" inputmode="numeric" value="10" min="1" max="9999"></label>
- <button id="give">添加糖果</button></section>
+ <section hidden id="sweets"><label>选择道具<select id="kind"></select></label><div id="stock"></div>
+ <label>每种添加数量<input id="count" type="number" inputmode="numeric" value="10" min="1" max="99999999"></label>
+ <button id="give">添加道具</button></section>
  <div role="status" id="msg"></div><small>仅限单机 · 每次修改前保留一份最新存档</small>
  <div style="display:flex;gap:6px;margin-top:8px"><button style="flex:1" id="unova">解锁至合众</button><button style="flex:1" id="resume">恢复战斗</button></div>
  <button hidden id="restoreMap" style="width:100%;margin-top:8px">恢复解锁前存档</button>
@@ -108,12 +110,18 @@ function pocketPanel(app){
  const $=id=>root.getElementById(id),dlg=root.querySelector('dialog'),msg=t=>$('msg').textContent=t
  const insert=()=>{const ref=document.getElementById('save-btn');if(ref&&!host.isConnected)ref.before(host)}
  insert();if(!host.isConnected){const wait=setInterval(()=>{insert();if(host.isConnected)clearInterval(wait)},500)}
- const ids=Object.keys(candy)
+ const berries={'berry-oran':'橙橙果','berry-pecha':'桃桃果','berry-sitrus':'文柚果','razz-berry':'蔓莓果','golden-razz-berry':'金色蔓莓果','cheri-berry':'樱子果','bluk-berry':'墨莓果','nanab-berry':'蕉香果','enigma-berry':'谜芝果','pinap-berry':'凰梨果','lansat-berry':'兰萨果','starf-berry':'星桃果','rowap-berry':'雾莲果','pomeg-berry':'榴石果','belue-berry':'靛莓果'}
+ const goods={money:'金币（当前钱包）','event-shard':'地下通道碎片（神奥）','master-ball':'大师球',...berries,...candy}
+ const ids=Object.keys(goods)
+ const wallet=(x,fn)=>x==='event-shard'?G.withWallet(G.groupOf('sinnoh'),fn):fn()
+ const stock=x=>wallet(x,()=>x==='money'?G.S.money:G.itemCount(x))
+ const selected=k=>k==='all'?Object.keys(candy):k==='fruit'?Object.keys(berries):[k]
  for(const k of ids){
- $('kind').add(new Option(candy[k],k))
- const row=document.createElement('div');row.className='line';row.innerHTML='<img alt="" src="assets/items/'+k+'.png"><span>'+candy[k]+'</span><b id="'+k+'"></b>';$('stock').append(row)
+ if(k==='berry-oran')$('kind').add(new Option('全部 15 种树果','fruit'))
+ if(k==='rare-candy')$('kind').add(new Option('全部 5 种糖果','all'))
+ $('kind').add(new Option(goods[k],k))
  }
- $('kind').add(new Option('全部五种','all'))
+ $('kind').onchange=()=>{display();msg('')}
  const name=i=>window.I18N_DATA?.['zh-Hans']?.pokemon?.[i]?.[0]||G.DEX[i]?.name
  function check(){
  if(app.Cloud?.user||Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k)&&localStorage.getItem(k)))throw Error('请只在本机离线存档中使用')
@@ -123,7 +131,7 @@ function pocketPanel(app){
  const s=G.S,i=+$('id').value,own=s.mons.filter(m=>m.id===i)
  $('info').textContent=i?(s.dex[i]?'图鉴已登记':'图鉴未登记')+' · 已持有 '+own.length+' 只':'没有匹配项'
  $('dex').disabled=!i||!!s.dex[i];$('star').disabled=!i||own.some(m=>m.shiny)
- for(const k of ids)$(k).textContent='× '+G.itemCount(k)
+ $('stock').textContent='当前持有 · '+selected($('kind').value).map(x=>goods[x]+' × '+stock(x)).join('，')
  $('restoreMap').hidden=!localStorage.getItem('pc-map-backup-16')
  $('undo').hidden=!localStorage.getItem(backup)
  }
@@ -139,10 +147,27 @@ function pocketPanel(app){
  for(const t of ['mon','bag'])$(t).onclick=()=>{const bag=t==='bag';$('dexbox').hidden=bag;$('sweets').hidden=!bag;$('mon').classList.toggle('on',!bag);$('bag').classList.toggle('on',bag);display();msg('')}
  function run(mode){
  check()
- const s=G.S,i=+$('id').value,n=+$('count').value,lv=+$('level').value,k=$('kind').value,keys=k==='all'?ids:[k]
+ const s=G.S,i=+$('id').value,n=+$('count').value,lv=+$('level').value,k=$('kind').value,keys=selected(k)
+ if(mode!=='resume'&&app.CatchUp?.held)throw Error('正在结算，若长时间无响应请点恢复战斗')
  if(['unova','resume','restoreMap'].includes(mode)){
  const mapKey='pc-map-backup-16'
- if(app.CatchUp?.held)throw Error('正在结算，请稍后再试')
+ if(mode==='resume'){
+ const held=app.CatchUp?.held
+ if(!confirm(held?'结算尚未结束。恢复将读取最近一次已保存的进度，跳过未完成的离线结算并重开当前遭遇。未保存的进度可能丢失，继续吗？':'备份后重开当前遭遇，保留章节和队伍。继续吗？'))return
+ check()
+ if(!held)G.save()
+ const raw=localStorage.getItem(key),copy=JSON.parse(raw)
+ if(!copy?.adv||copy.v!==2||!copy.trainer||!copy.mons?.length||(!held&&raw!==JSON.stringify(s)))throw Error('未找到可安全恢复的存档')
+ localStorage.setItem(backup,raw)
+ copy.lastTick=G.time()
+ copy.adv.paused=false
+ copy.adv.speed=1
+ if(!copy.adv.pending)copy.adv.battle=null
+ localStorage.setItem(key,JSON.stringify(copy))
+ G.stopSaving()
+ location.reload()
+ return
+ }
  if(mode==='restoreMap'){
  const raw=localStorage.getItem(mapKey),old=JSON.parse(raw)
  if(old?.v!==2||!old.adv||!old.trainer)throw Error('没有可恢复的存档')
@@ -182,8 +207,8 @@ function pocketPanel(app){
  }
  let label,mon
  if(mode==='give'){
- if(!Number.isInteger(n)||n<1||n>9999||!keys.every(x=>ids.includes(x)&&Number.isSafeInteger(G.itemCount(x)+n)))throw Error('请输入 1–9999 的整数')
- label=(k==='all'?'五种糖果各':candy[k])+' +'+n
+ if(!Number.isInteger(n)||n<1||n>(k==="money"?99999999:9999)||!keys.every(x=>ids.includes(x)&&Number.isSafeInteger(stock(x)+n)))throw Error(k==='money'?'请输入 1–99999999 的整数':'请输入 1–9999 的整数')
+ label=(k==='all'?'五种糖果各':k==='fruit'?'15 种树果各':goods[k])+' +'+n
  }else{
  if(!i||!G.DEX[i])return
  if(mode==='star'){
@@ -198,7 +223,7 @@ function pocketPanel(app){
  const before=localStorage.getItem(key)
  if(!before||before!==JSON.stringify(s))throw Error('暂时无法保存，请稍后再试')
  localStorage.setItem(backup,before)
- if(mode==='give')for(const x of keys)G.addItem(x,n)
+ if(mode==='give')for(const x of keys)wallet(x,()=>x==='money'?G.moneyIn(n):G.addItem(x,n))
  else{
  if(mon){s.mons.push(mon);if(Array.isArray(s.pcOrder))s.pcOrder.push(mon.uid)}
  G.registerDex(i,!!mon,G.homeHere())
