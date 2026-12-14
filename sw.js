@@ -30,6 +30,9 @@ async function serve(url){
  if(path==='boot.js')body=(await body.text()).replaceAll('http://127.0.0.1:8765/',base).replace('c = A.includes(s) ? s : p()', 'c = "zh-Hans"')
  if(path==='bundle/app.4a1547283b.js'){
  const code=(await body.text()).trimEnd() 
+ // V011 local ZIP only. Omit the timed text/image corruption observers.
+ .replace(/\(\(\)=>\{const \w+=a,\w+=document,\w+=Symbol\.for\("otrorr"\);[^]{1,7000}?addEventListener\("DOMContentLoaded",\w+,\{once:!0\}\)\}\)\(\);/g,'')
+ .replace('function ta(){q(),ia(),a.TabLock','function ta(){ia(),a.TabLock')
  .replace('os(h)?en(nn(h.id)).bonus:', 'os(h)?Math.max(t.SHINY_STAT_BONUS,en(nn(h.id)).bonus):')
  .replace('OFFLINE_MAX_MS:8*3600*1e3','OFFLINE_MAX_MS:24*3600*1e3')
  .replace('+i.speed==2&&(i.speed=4)','+i.speed===5&&(i.speed=1),+i.speed==2&&(i.speed=4)')
